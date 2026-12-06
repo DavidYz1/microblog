@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from flask import render_template, flash, redirect, url_for, request, g, \
-    current_app
+    current_app, has_request_context
 from flask_login import current_user, login_required
 from flask_babel import _, get_locale
 import sqlalchemy as sa
@@ -20,6 +20,21 @@ def before_request():
         db.session.commit()
         g.search_form = SearchForm()
     g.locale = str(get_locale())
+
+
+@bp.app_context_processor
+def inject_favorite_context():
+    # Templates are also rendered outside requests (for example the export
+    # posts emails built in app.tasks), where current_user and the CSRF
+    # session are unavailable. Skip the lookups there so those renders work.
+    if not has_request_context():
+        return {'favorite_form': None, 'favorite_post_ids': set()}
+    # Resolve the favorite state once per page instead of querying per post.
+    return {
+        'favorite_form': EmptyForm(),
+        'favorite_post_ids': current_user.favorite_post_ids()
+        if current_user.is_authenticated else set(),
+    }
 
 
 @bp.route('/', methods=['GET', 'POST'])
@@ -151,6 +166,44 @@ def unfollow(username):
         return redirect(url_for('main.user', username=username))
     else:
         return redirect(url_for('main.index'))
+
+
+@bp.route('/favorite/<int:post_id>', methods=['POST'])
+@login_required
+def favorite(post_id):
+    form = EmptyForm()
+    if form.validate_on_submit():
+        post = db.get_or_404(Post, post_id)
+        current_user.favorite(post)
+        db.session.commit()
+    return redirect(url_for('main.index'))
+
+
+@bp.route('/unfavorite/<int:post_id>', methods=['POST'])
+@login_required
+def unfavorite(post_id):
+    form = EmptyForm()
+    if form.validate_on_submit():
+        post = db.get_or_404(Post, post_id)
+        current_user.unfavorite(post)
+        db.session.commit()
+    return redirect(url_for('main.index'))
+
+
+@bp.route('/favorites')
+@login_required
+def favorites():
+    page = request.args.get('page', 1, type=int)
+    posts = db.paginate(Post.favorites_of(current_user), page=page,
+                        per_page=current_app.config['POSTS_PER_PAGE'],
+                        error_out=False)
+    next_url = url_for('main.favorites', page=posts.next_num) \
+        if posts.has_next else None
+    prev_url = url_for('main.favorites', page=posts.prev_num) \
+        if posts.has_prev else None
+    return render_template('favorites.html', title=_('Favorites'),
+                           posts=posts.items, next_url=next_url,
+                           prev_url=prev_url)
 
 
 @bp.route('/translate', methods=['POST'])

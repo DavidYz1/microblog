@@ -15,6 +15,22 @@
                     username=user_link, when=moment(post.timestamp).fromNow()) }}
                 <br>
                 <span id="post{{ post.id }}">{{ post.body }}</span>
+                {% if favorite_form and current_user.is_authenticated %}
+                <br>
+                <span id="favorite{{ post.id }}">
+                    {% if post.id in favorite_post_ids %}
+                    <form action="{{ url_for('main.unfavorite', post_id=post.id) }}" method="post">
+                        {{ favorite_form.hidden_tag() }}
+                        {{ favorite_form.submit(value=_('Unfavorite'), class_='btn btn-outline-secondary btn-sm') }}
+                    </form>
+                    {% else %}
+                    <form action="{{ url_for('main.favorite', post_id=post.id) }}" method="post">
+                        {{ favorite_form.hidden_tag() }}
+                        {{ favorite_form.submit(value=_('Favorite'), class_='btn btn-outline-secondary btn-sm') }}
+                    </form>
+                    {% endif %}
+                </span>
+                {% endif %}
                 {% if post.language and post.language != g.locale %}
                 <br><br>
                 <span id="translation{{ post.id }}">
