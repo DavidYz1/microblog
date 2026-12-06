@@ -101,7 +101,9 @@ favorites = sa.Table(
     sa.Column('user_id', sa.Integer, sa.ForeignKey('user.id'),
               primary_key=True),
     sa.Column('post_id', sa.Integer, sa.ForeignKey('post.id'),
-              primary_key=True)
+              primary_key=True),
+    sa.Column('favorited_at', sa.DateTime, nullable=False, index=True,
+              default=lambda: datetime.now(timezone.utc))
 )
 
 
@@ -333,7 +335,8 @@ class Post(SearchableMixin, db.Model):
             sa.select(Post)
             .join(favorites, favorites.c.post_id == Post.id)
             .where(favorites.c.user_id == user.id)
-            .order_by(Post.timestamp.desc())
+            .order_by(favorites.c.favorited_at.desc(),
+                      favorites.c.post_id.desc())
         )
 
     def __repr__(self):
