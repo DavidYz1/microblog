@@ -95,6 +95,18 @@ followers = sa.Table(
 )
 
 
+favorites = sa.Table(
+    'favorites',
+    db.metadata,
+    sa.Column('user_id', sa.Integer, sa.ForeignKey('user.id'),
+              primary_key=True),
+    sa.Column('post_id', sa.Integer, sa.ForeignKey('post.id'),
+              primary_key=True),
+    sa.Column('favorited_at', sa.DateTime, nullable=False, index=True,
+              default=lambda: datetime.now(timezone.utc))
+)
+
+
 class User(PaginatedAPIMixin, UserMixin, db.Model):
     id: so.Mapped[int] = so.mapped_column(primary_key=True)
     username: so.Mapped[str] = so.mapped_column(sa.String(64), index=True,
@@ -120,6 +132,9 @@ class User(PaginatedAPIMixin, UserMixin, db.Model):
         secondary=followers, primaryjoin=(followers.c.followed_id == id),
         secondaryjoin=(followers.c.follower_id == id),
         back_populates='following')
+    favorited_posts: so.WriteOnlyMapped['Post'] = so.relationship(
+        secondary=favorites, primaryjoin=(favorites.c.user_id == id),
+        secondaryjoin='favorites.c.post_id == Post.id')
     messages_sent: so.WriteOnlyMapped['Message'] = so.relationship(
         foreign_keys='Message.sender_id', back_populates='author')
     messages_received: so.WriteOnlyMapped['Message'] = so.relationship(
@@ -152,6 +167,24 @@ class User(PaginatedAPIMixin, UserMixin, db.Model):
     def is_following(self, user):
         query = self.following.select().where(User.id == user.id)
         return db.session.scalar(query) is not None
+
+    def favorite(self, post):
+        if not self.is_favorite(post):
+            self.favorited_posts.add(post)
+
+    def unfavorite(self, post):
+        if self.is_favorite(post):
+            self.favorited_posts.remove(post)
+
+    def is_favorite(self, post):
+        query = self.favorited_posts.select().where(Post.id == post.id)
+        return db.session.scalar(query) is not None
+
+    def favorite_post_ids(self):
+        """Return the IDs of all posts this user has favorited in one query."""
+        query = sa.select(favorites.c.post_id).where(
+            favorites.c.user_id == self.id)
+        return set(db.session.scalars(query))
 
     def followers_count(self):
         query = sa.select(sa.func.count()).select_from(
@@ -295,6 +328,16 @@ class Post(SearchableMixin, db.Model):
     language: so.Mapped[Optional[str]] = so.mapped_column(sa.String(5))
 
     author: so.Mapped[User] = so.relationship(back_populates='posts')
+
+    @staticmethod
+    def favorites_of(user):
+        return (
+            sa.select(Post)
+            .join(favorites, favorites.c.post_id == Post.id)
+            .where(favorites.c.user_id == user.id)
+            .order_by(favorites.c.favorited_at.desc(),
+                      favorites.c.post_id.desc())
+        )
 
     def __repr__(self):
         return '<Post {}>'.format(self.body)
